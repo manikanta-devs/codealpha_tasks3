@@ -1,0 +1,338 @@
+import { useState, useRef } from "react";
+
+const COLORS = ["#6C63FF", "#FF6584", "#43CFAA", "#F7C948", "#FF8C42", "#5BC8F5"];
+
+const INITIAL_PROJECTS = [
+  {
+    id: "p1",
+    name: "NexHire Platform",
+    color: "#6C63FF",
+    members: ["Mani", "Priya", "Ravi"],
+    columns: [
+      {
+        id: "todo", title: "To Do",
+        cards: [
+          { id: "c1", title: "Design resume parser", assignee: "Mani", priority: "High", comments: ["Let's use spaCy for NLP"], due: "2026-07-01" },
+          { id: "c2", title: "Setup CI/CD pipeline", assignee: "Ravi", priority: "Medium", comments: [], due: "2026-07-05" },
+        ]
+      },
+      {
+        id: "inprog", title: "In Progress",
+        cards: [
+          { id: "c3", title: "Build interview UI", assignee: "Mani", priority: "High", comments: ["Three.js avatar integrated", "Need TTS polish"], due: "2026-06-28" },
+        ]
+      },
+      {
+        id: "review", title: "In Review",
+        cards: [
+          { id: "c4", title: "Auth system", assignee: "Priya", priority: "Low", comments: ["JWT tokens done"], due: "2026-06-26" },
+        ]
+      },
+      {
+        id: "done", title: "Done",
+        cards: [
+          { id: "c5", title: "DB schema design", assignee: "Ravi", priority: "Medium", comments: ["Approved"], due: "2026-06-20" },
+        ]
+      },
+    ]
+  }
+];
+
+const PRIORITY_STYLES = {
+  High: { bg: "#FEE2E2", color: "#DC2626", dot: "#DC2626" },
+  Medium: { bg: "#FEF9C3", color: "#92400E", dot: "#D97706" },
+  Low: { bg: "#DCFCE7", color: "#166534", dot: "#16A34A" },
+};
+
+function uid() { return Math.random().toString(36).slice(2, 9); }
+
+export default function App() {
+  const [projects, setProjects] = useState(INITIAL_PROJECTS);
+  const [activeProject, setActiveProject] = useState("p1");
+  const [openCard, setOpenCard] = useState(null);
+  const [newComment, setNewComment] = useState("");
+  const [showNewProject, setShowNewProject] = useState(false);
+  const [showNewCard, setShowNewCard] = useState(null);
+  const [dragging, setDragging] = useState(null); // { cardId, fromCol }
+  const [dragOver, setDragOver] = useState(null);
+  const [newProject, setNewProject] = useState({ name: "", color: COLORS[0], member: "" });
+  const [newCard, setNewCard] = useState({ title: "", assignee: "", priority: "Medium", due: "" });
+  const [newMember, setNewMember] = useState("");
+  const [filterAssignee, setFilterAssignee] = useState("All");
+  const commentRef = useRef();
+
+  const project = projects.find(p => p.id === activeProject);
+
+  function updateProject(fn) {
+    setProjects(ps => ps.map(p => p.id === activeProject ? fn(p) : p));
+  }
+
+  function getCard(cardId) {
+    for (const col of project.columns) {
+      const card = col.cards.find(c => c.id === cardId);
+      if (card) return { card, col };
+    }
+    return null;
+  }
+
+  function addCard(colId) {
+    if (!newCard.title.trim()) return;
+    updateProject(p => ({
+      ...p,
+      columns: p.columns.map(col =>
+        col.id === colId
+          ? { ...col, cards: [...col.cards, { id: uid(), ...newCard, comments: [] }] }
+          : col
+      )
+    }));
+    setNewCard({ title: "", assignee: "", priority: "Medium", due: "" });
+    setShowNewCard(null);
+  }
+
+  function deleteCard(colId, cardId) {
+    if (openCard?.id === cardId) setOpenCard(null);
+    updateProject(p => ({
+      ...p,
+      columns: p.columns.map(col =>
+        col.id === colId ? { ...col, cards: col.cards.filter(c => c.id !== cardId) } : col
+      )
+    }));
+  }
+
+  function addComment() {
+    if (!newComment.trim() || !openCard) return;
+    updateProject(p => ({
+      ...p,
+      columns: p.columns.map(col => ({
+        ...col,
+        cards: col.cards.map(c =>
+          c.id === openCard.id ? { ...c, comments: [...c.comments, newComment.trim()] } : c
+        )
+      }))
+    }));
+    const updated = { ...openCard, comments: [...openCard.comments, newComment.trim()] };
+    setOpenCard(updated);
+    setNewComment("");
+  }
+
+  function moveCard(cardId, fromCol, toCol) {
+    if (fromCol === toCol) return;
+    updateProject(p => {
+      let movedCard;
+      const cols = p.columns.map(col => {
+        if (col.id === fromCol) {
+          movedCard = col.cards.find(c => c.id === cardId);
+          return { ...col, cards: col.cards.filter(c => c.id !== cardId) };
+        }
+        return col;
+      }).map(col => {
+        if (col.id === toCol && movedCard) return { ...col, cards: [...col.cards, movedCard] };
+        return col;
+      });
+      return { ...p, columns: cols };
+    });
+  }
+
+  function addProject() {
+    if (!newProject.name.trim()) return;
+    const p = {
+      id: uid(), name: newProject.name, color: newProject.color,
+      members: newProject.member ? [newProject.member] : ["You"],
+      columns: [
+        { id: uid(), title: "To Do", cards: [] },
+        { id: uid(), title: "In Progress", cards: [] },
+        { id: uid(), title: "In Review", cards: [] },
+        { id: uid(), title: "Done", cards: [] },
+      ]
+    };
+    setProjects(ps => [...ps, p]);
+    setActiveProject(p.id);
+    setNewProject({ name: "", color: COLORS[0], member: "" });
+    setShowNewProject(false);
+  }
+
+  function addMember() {
+    if (!newMember.trim()) return;
+    updateProject(p => ({ ...p, members: [...p.members, newMember.trim()] }));
+    setNewMember("");
+  }
+
+  const allMembers = project ? ["All", ...project.members] : ["All"];
+  const filteredCols = project?.columns.map(col => ({
+    ...col,
+    cards: filterAssignee === "All" ? col.cards : col.cards.filter(c => c.assignee === filterAssignee)
+  }));
+
+  const totalCards = project?.columns.reduce((s, c) => s + c.cards.length, 0) ?? 0;
+  const doneCards = project?.columns.find(c => c.id === "done")?.cards.length ?? 0;
+
+  return (
+    <div style={{ fontFamily: "'Inter', system-ui, sans-serif", background: "#0F0F1A", minHeight: "100vh", color: "#E2E8F0", display: "flex", flexDirection: "column" }}>
+      {/* Header */}
+      <div style={{ background: "#16162A", borderBottom: "1px solid #2D2D50", padding: "0 20px", display: "flex", alignItems: "center", gap: 16, height: 56 }}>
+        <span style={{ fontWeight: 800, fontSize: 18, letterSpacing: -0.5, color: "#A78BFA" }}>⬡ TaskFlow</span>
+        <div style={{ flex: 1, display: "flex", gap: 6, overflowX: "auto" }}>
+          {projects.map(p => (
+            <button key={p.id} onClick={() => setActiveProject(p.id)}
+              style={{ padding: "4px 14px", borderRadius: 20, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap",
+                background: activeProject === p.id ? p.color : "transparent",
+                color: activeProject === p.id ? "#fff" : "#94A3B8",
+                transition: "all 0.15s"
+              }}>{p.name}</button>
+          ))}
+          <button onClick={() => setShowNewProject(true)}
+            style={{ padding: "4px 12px", borderRadius: 20, border: "1px dashed #4B4B70", background: "transparent", color: "#94A3B8", cursor: "pointer", fontSize: 13 }}>+ New</button>
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          {project?.members.map(m => (
+            <div key={m} title={m} style={{ width: 30, height: 30, borderRadius: "50%", background: project.color + "44", border: `2px solid ${project.color}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: project.color }}>
+              {m[0].toUpperCase()}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Toolbar */}
+      {project && (
+        <div style={{ padding: "10px 20px", display: "flex", alignItems: "center", gap: 12, background: "#13132480", borderBottom: "1px solid #2D2D5040" }}>
+          <span style={{ fontSize: 13, color: "#64748B" }}>Filter:</span>
+          {allMembers.map(m => (
+            <button key={m} onClick={() => setFilterAssignee(m)}
+              style={{ padding: "3px 12px", borderRadius: 16, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600,
+                background: filterAssignee === m ? "#A78BFA22" : "transparent",
+                color: filterAssignee === m ? "#A78BFA" : "#64748B",
+                outline: filterAssignee === m ? "1px solid #A78BFA55" : "none"
+              }}>{m}</button>
+          ))}
+          <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
+            <span style={{ fontSize: 12, color: "#64748B" }}>{doneCards}/{totalCards} done</span>
+            <div style={{ width: 80, height: 5, background: "#2D2D50", borderRadius: 4, overflow: "hidden" }}>
+              <div style={{ width: `${totalCards ? (doneCards / totalCards) * 100 : 0}%`, height: "100%", background: "#43CFAA", transition: "width 0.3s" }} />
+            </div>
+          </div>
+          <input value={newMember} onChange={e => setNewMember(e.target.value)}
+            placeholder="Add member…" onKeyDown={e => e.key === "Enter" && addMember()}
+            style={{ background: "#1E1E3A", border: "1px solid #2D2D50", borderRadius: 8, padding: "4px 10px", color: "#E2E8F0", fontSize: 12, width: 130, outline: "none" }} />
+          <button onClick={addMember} style={{ padding: "4px 10px", borderRadius: 8, border: "none", background: "#A78BFA22", color: "#A78BFA", cursor: "pointer", fontSize: 12, fontWeight: 600 }}>+ Invite</button>
+        </div>
+      )}
+
+      {/* Board */}
+      {project && (
+        <div style={{ flex: 1, overflowX: "auto", padding: "20px", display: "flex", gap: 16, alignItems: "flex-start" }}>
+          {filteredCols.map(col => (
+            <div key={col.id}
+              onDragOver={e => { e.preventDefault(); setDragOver(col.id); }}
+              onDrop={() => { if (dragging) { moveCard(dragging.cardId, dragging.fromCol, col.id); setDragging(null); setDragOver(null); } }}
+              style={{ minWidth: 270, maxWidth: 270, background: dragOver === col.id ? "#1E1E3A" : "#16162A", borderRadius: 14, border: `1px solid ${dragOver === col.id ? "#A78BFA55" : "#2D2D50"}`, display: "flex", flexDirection: "column", transition: "all 0.15s" }}>
+              <div style={{ padding: "14px 16px 10px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span style={{ fontWeight: 700, fontSize: 13, color: "#94A3B8", textTransform: "uppercase", letterSpacing: 1 }}>{col.title}</span>
+                <span style={{ background: "#2D2D50", color: "#64748B", borderRadius: 20, padding: "1px 8px", fontSize: 11, fontWeight: 700 }}>{col.cards.length}</span>
+              </div>
+              <div style={{ padding: "0 10px 10px", display: "flex", flexDirection: "column", gap: 8, minHeight: 40 }}>
+                {col.cards.map(card => {
+                  const ps = PRIORITY_STYLES[card.priority] || PRIORITY_STYLES.Medium;
+                  return (
+                    <div key={card.id} draggable
+                      onDragStart={() => setDragging({ cardId: card.id, fromCol: col.id })}
+                      onDragEnd={() => { setDragging(null); setDragOver(null); }}
+                      onClick={() => setOpenCard(card)}
+                      style={{ background: "#0F0F1A", border: "1px solid #2D2D50", borderRadius: 10, padding: "12px 12px 10px", cursor: "grab", transition: "border-color 0.15s", position: "relative" }}
+                      onMouseEnter={e => e.currentTarget.style.borderColor = "#A78BFA55"}
+                      onMouseLeave={e => e.currentTarget.style.borderColor = "#2D2D50"}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: "#E2E8F0", lineHeight: 1.3, flex: 1 }}>{card.title}</span>
+                        <button onClick={e => { e.stopPropagation(); deleteCard(col.id, card.id); }}
+                          style={{ background: "none", border: "none", color: "#4B4B70", cursor: "pointer", fontSize: 14, padding: 0, marginLeft: 6, lineHeight: 1 }}>×</button>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span style={{ background: ps.bg, color: ps.color, fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 10 }}>{card.priority}</span>
+                        {card.assignee && <span style={{ fontSize: 11, color: "#64748B" }}>👤 {card.assignee}</span>}
+                        {card.due && <span style={{ fontSize: 11, color: "#64748B" }}>📅 {card.due}</span>}
+                        {card.comments.length > 0 && <span style={{ fontSize: 11, color: "#64748B" }}>💬 {card.comments.length}</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {showNewCard === col.id ? (
+                <div style={{ padding: "0 10px 10px" }}>
+                  <input autoFocus value={newCard.title} onChange={e => setNewCard(n => ({ ...n, title: e.target.value }))}
+                    placeholder="Card title…" onKeyDown={e => e.key === "Enter" && addCard(col.id)}
+                    style={{ width: "100%", background: "#0F0F1A", border: "1px solid #A78BFA55", borderRadius: 8, padding: "8px 10px", color: "#E2E8F0", fontSize: 13, outline: "none", boxSizing: "border-box", marginBottom: 6 }} />
+                  <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+                    <select value={newCard.assignee} onChange={e => setNewCard(n => ({ ...n, assignee: e.target.value }))}
+                      style={{ flex: 1, background: "#1E1E3A", border: "1px solid #2D2D50", borderRadius: 6, padding: "5px 6px", color: "#E2E8F0", fontSize: 12, outline: "none" }}>
+                      <option value="">Assignee</option>
+                      {project.members.map(m => <option key={m}>{m}</option>)}
+                    </select>
+                    <select value={newCard.priority} onChange={e => setNewCard(n => ({ ...n, priority: e.target.value }))}
+                      style={{ flex: 1, background: "#1E1E3A", border: "1px solid #2D2D50", borderRadius: 6, padding: "5px 6px", color: "#E2E8F0", fontSize: 12, outline: "none" }}>
+                      <option>High</option><option>Medium</option><option>Low</option>
+                    </select>
+                  </div>
+                  <input type="date" value={newCard.due} onChange={e => setNewCard(n => ({ ...n, due: e.target.value }))}
+                    style={{ width: "100%", background: "#1E1E3A", border: "1px solid #2D2D50", borderRadius: 6, padding: "5px 8px", color: "#94A3B8", fontSize: 12, outline: "none", boxSizing: "border-box", marginBottom: 6 }} />
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button onClick={() => addCard(col.id)} style={{ flex: 1, background: "#A78BFA", color: "#fff", border: "none", borderRadius: 7, padding: "6px", fontWeight: 700, cursor: "pointer", fontSize: 12 }}>Add Card</button>
+                    <button onClick={() => setShowNewCard(null)} style={{ flex: 1, background: "#2D2D50", color: "#94A3B8", border: "none", borderRadius: 7, padding: "6px", cursor: "pointer", fontSize: 12 }}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <button onClick={() => setShowNewCard(col.id)}
+                  style={{ margin: "0 10px 10px", background: "transparent", border: "1px dashed #2D2D50", borderRadius: 8, padding: "7px", color: "#4B4B70", cursor: "pointer", fontSize: 12, fontWeight: 600, transition: "all 0.15s" }}
+                  onMouseEnter={e => { e.currentTarget.style.borderColor = "#A78BFA55"; e.currentTarget.style.color = "#A78BFA"; }}
+                  onMouseLeave={e => { e.currentTarget.style.borderColor = "#2D2D50"; e.currentTarget.style.color = "#4B4B70"; }}>
+                  + Add Card
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Card Modal */}
+      {openCard && (() => {
+        const found = getCard(openCard.id);
+        const card = found?.card ?? openCard;
+        return (
+          <div onClick={() => setOpenCard(null)} style={{ position: "fixed", inset: 0, background: "#00000088", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 20 }}>
+            <div onClick={e => e.stopPropagation()}
+              style={{ background: "#16162A", border: "1px solid #2D2D50", borderRadius: 16, width: "100%", maxWidth: 480, maxHeight: "85vh", overflowY: "auto", padding: 24 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "#E2E8F0", lineHeight: 1.3 }}>{card.title}</h2>
+                <button onClick={() => setOpenCard(null)} style={{ background: "none", border: "none", color: "#64748B", cursor: "pointer", fontSize: 20, lineHeight: 1, padding: 0 }}>×</button>
+              </div>
+              <div style={{ display: "flex", gap: 10, marginBottom: 20, flexWrap: "wrap" }}>
+                {card.assignee && <span style={{ background: "#1E1E3A", color: "#94A3B8", padding: "4px 12px", borderRadius: 20, fontSize: 12 }}>👤 {card.assignee}</span>}
+                {card.priority && <span style={{ background: PRIORITY_STYLES[card.priority]?.bg, color: PRIORITY_STYLES[card.priority]?.color, padding: "4px 12px", borderRadius: 20, fontSize: 12, fontWeight: 700 }}>{card.priority}</span>}
+                {card.due && <span style={{ background: "#1E1E3A", color: "#94A3B8", padding: "4px 12px", borderRadius: 20, fontSize: 12 }}>📅 {card.due}</span>}
+              </div>
+              <div style={{ marginBottom: 6, fontSize: 12, color: "#64748B", fontWeight: 700, textTransform: "uppercase", letterSpacing: 1 }}>Move to</div>
+              <div style={{ display: "flex", gap: 6, marginBottom: 20, flexWrap: "wrap" }}>
+                {project.columns.map(col => (
+                  <button key={col.id} onClick={() => { if (found) { moveCard(card.id, found.col.id, col.id); setOpenCard(null); } }}
+                    style={{ padding: "4px 12px", borderRadius: 20, border: "1px solid #2D2D50", background: found?.col.id === col.id ? "#A78BFA22" : "transparent", color: found?.col.id === col.id ? "#A78BFA" : "#64748B", cursor: "pointer", fontSize: 12 }}>
+                    {col.title}
+                  </button>
+                ))}
+              </div>
+              <div style={{ marginBottom: 10, fontSize: 12, color: "#64748B", fontWeight: 700, textTransform: "uppercase", letterSpacing: 1 }}>Comments ({card.comments.length})</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16, maxHeight: 180, overflowY: "auto" }}>
+                {card.comments.length === 0 && <span style={{ color: "#4B4B70", fontSize: 13 }}>No comments yet. Be the first!</span>}
+                {card.comments.map((c, i) => (
+                  <div key={i} style={{ background: "#0F0F1A", borderRadius: 8, padding: "10px 12px", fontSize: 13, color: "#CBD5E1", borderLeft: "3px solid #A78BFA55" }}>{c}</div>
+                ))}
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input ref={commentRef} value={newComment} onChange={e => setNewComment(e.target.value)}
+                  onKeyDown={e => e.key === "Enter" && addComment()}
+                  placeholder="Write a comment…"
+                  style={{ flex: 1, background: "#0F0F1A", border: "1px solid #2D2D50", borderRadius: 8, padding: "8px 12px", color: "#E2E8F0", fontSize: 13, outline: "none" }} />
+                <button onClick={addComment} style={{ background: "#A78BFA", color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", fontWeight: 700, cursor: "pointer", fontSize: 13 }}>Post</button>
+              </div>
+            </div>
+          </div>
+        );
+     
